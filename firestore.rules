@@ -1,0 +1,387 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL PRIMITIVES ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION BLUEPRINTS ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             (data.role == 'FEMALE' || data.role == 'MALE') &&
+             (!('age' in data) || (data.age is int && data.age >= 0 && data.age <= 120)) &&
+             (!('photoUri' in data) || (data.photoUri is string && data.photoUri.size() <= 500)) &&
+             data.lastPeriodStartEpochDay is int && data.lastPeriodStartEpochDay >= 0 && data.lastPeriodStartEpochDay <= 100000 &&
+             data.cycleLengthDays is int && data.cycleLengthDays >= 21 && data.cycleLengthDays <= 45 &&
+             data.periodDurationDays is int && data.periodDurationDays >= 2 && data.periodDurationDays <= 10 &&
+             data.sharePhase is bool &&
+             data.shareNextPeriod is bool &&
+             data.shareFertility is bool &&
+             data.shareSymptoms is bool &&
+             (!('activePartnerCode' in data) || (data.activePartnerCode is string && data.activePartnerCode.size() <= 12)) &&
+             (!('activeConnectionId' in data) || (data.activeConnectionId is string && data.activeConnectionId.size() <= 128)) &&
+             data.onboardingCompleted is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPeriodLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.startEpochDay is int && data.startEpochDay >= 10000 && data.startEpochDay <= 100000 &&
+             data.endEpochDay is int && data.endEpochDay >= data.startEpochDay && data.endEpochDay <= data.startEpochDay + 20 &&
+             data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 15 &&
+             (data.intensity == 'LIGHT' || data.intensity == 'MEDIUM' || data.intensity == 'HEAVY') &&
+             (!('mood' in data) || (data.mood is string && data.mood.size() <= 40)) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidDailyLog(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.epochDay is int && data.epochDay >= 10000 && data.epochDay <= 100000 &&
+             (data.mood == 'HAPPY' || data.mood == 'CALM' || data.mood == 'TIRED' ||
+              data.mood == 'SENSITIVE' || data.mood == 'ENERGETIC' || data.mood == 'SLEEPY') &&
+             data.symptoms is list && data.symptoms.size() <= 10 &&
+             (data.symptoms.size() == 0 || data.symptoms[0] is string) &&
+             (!('note' in data) || (data.note is string && data.note.size() <= 300)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPairingCode(data) {
+      return data.code is string && data.code.size() >= 6 && data.code.size() <= 10 &&
+             data.femaleUserId is string && data.femaleUserId.size() >= 1 && data.femaleUserId.size() <= 128 &&
+             data.femaleDisplayName is string && data.femaleDisplayName.size() >= 1 && data.femaleDisplayName.size() <= 50 &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPartnerConnection(data) {
+      return data.femaleUserId is string && data.femaleUserId.size() >= 1 && data.femaleUserId.size() <= 128 &&
+             data.maleUserId is string && data.maleUserId.size() >= 1 && data.maleUserId.size() <= 128 &&
+             data.femaleUserId != data.maleUserId &&
+             data.memberUids is list && data.memberUids.size() == 2 &&
+             data.femaleUserId in data.memberUids && data.maleUserId in data.memberUids &&
+             data.pairingCode is string && data.pairingCode.size() >= 6 && data.pairingCode.size() <= 10 &&
+             data.femaleDisplayName is string && data.femaleDisplayName.size() >= 1 && data.femaleDisplayName.size() <= 50 &&
+             data.maleDisplayName is string && data.maleDisplayName.size() >= 1 && data.maleDisplayName.size() <= 50 &&
+             (data.status == 'PENDING' || data.status == 'APPROVED' || data.status == 'REJECTED' || data.status == 'DISCONNECTED') &&
+             data.sharePhase is bool &&
+             data.shareNextPeriod is bool &&
+             data.shareFertility is bool &&
+             data.sharedCycleDay is int && data.sharedCycleDay >= 0 && data.sharedCycleDay <= 60 &&
+             data.sharedPhase is string && data.sharedPhase.size() <= 30 &&
+             data.sharedNextPeriodEpochDay is int && data.sharedNextPeriodEpochDay >= 0 && data.sharedNextPeriodEpochDay <= 100000 &&
+             data.sharedCycleLength is int && data.sharedCycleLength >= 21 && data.sharedCycleLength <= 45 &&
+             data.sharedPeriodDuration is int && data.sharedPeriodDuration >= 2 && data.sharedPeriodDuration <= 10 &&
+             data.sharedLastPeriodEpochDay is int && data.sharedLastPeriodEpochDay >= 0 && data.sharedLastPeriodEpochDay <= 100000 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidPartnerMessage(data) {
+      return data.connectionId is string && data.connectionId.size() >= 1 && data.connectionId.size() <= 128 &&
+             data.senderId is string && data.senderId.size() >= 1 && data.senderId.size() <= 128 &&
+             data.recipientId is string && data.recipientId.size() >= 1 && data.recipientId.size() <= 128 &&
+             data.senderId != data.recipientId &&
+             data.memberUids is list && data.memberUids.size() == 2 &&
+             data.senderId in data.memberUids && data.recipientId in data.memberUids &&
+             (data.senderRole == 'FEMALE' || data.senderRole == 'MALE') &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 50 &&
+             data.messageText is string && data.messageText.size() >= 1 && data.messageText.size() <= 120 &&
+             data.moodKey is string && data.moodKey.size() >= 1 && data.moodKey.size() <= 30 &&
+             data.epochDay is int && data.epochDay >= 10000 && data.epochDay <= 100000 &&
+             data.readByRecipient is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    // --- 1. USERS COLLECTION (Strictly Owner-Private) ---
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'displayName', 'role', 'lastPeriodStartEpochDay',
+                         'cycleLengthDays', 'periodDurationDays', 'sharePhase',
+                         'shareNextPeriod', 'shareFertility', 'shareSymptoms',
+                         'onboardingCompleted', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'displayName', 'role', 'age', 'photoUri',
+                         'lastPeriodStartEpochDay', 'cycleLengthDays', 'periodDurationDays',
+                         'sharePhase', 'shareNextPeriod', 'shareFertility', 'shareSymptoms',
+                         'activePartnerCode', 'activeConnectionId', 'onboardingCompleted',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'displayName', 'role', 'age', 'photoUri',
+                         'lastPeriodStartEpochDay', 'cycleLengthDays', 'periodDurationDays',
+                         'sharePhase', 'shareNextPeriod', 'shareFertility', 'shareSymptoms',
+                         'activePartnerCode', 'activeConnectionId', 'onboardingCompleted',
+                         'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      // --- 1a. PERIOD LOGS SUBCOLLECTION ---
+      match /periodLogs/{logId} {
+        allow get: if isOwner(userId) && isValidId(logId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'startEpochDay', 'endEpochDay', 'durationDays',
+                           'intensity', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'startEpochDay', 'endEpochDay', 'durationDays',
+                           'intensity', 'mood', 'note', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPeriodLog(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(logId) &&
+                         isValidPeriodLog(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'startEpochDay', 'endEpochDay', 'durationDays',
+                           'intensity', 'mood', 'note', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(logId);
+      }
+
+      // --- 1b. DAILY LOGS SUBCOLLECTION ---
+      match /dailyLogs/{dateKey} {
+        allow get: if isOwner(userId) && isValidId(dateKey);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(dateKey) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'epochDay', 'mood', 'symptoms', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'epochDay', 'mood', 'symptoms', 'note', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidDailyLog(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(dateKey) &&
+                         isValidDailyLog(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().epochDay == existing().epochDay &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'mood', 'symptoms', 'note', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(dateKey);
+      }
+    }
+
+    // --- 2. PAIRING CODES COLLECTION ---
+    match /pairingCodes/{code} {
+      // Only exact-ID get allowed (no list/scraping)
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+                       isValidId(code) &&
+                       incoming().code == code &&
+                       incoming().femaleUserId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'code', 'femaleUserId', 'femaleDisplayName', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'code', 'femaleUserId', 'femaleDisplayName', 'active', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPairingCode(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(code) &&
+                       isValidPairingCode(incoming()) &&
+                       existing().femaleUserId == request.auth.uid &&
+                       incoming().femaleUserId == existing().femaleUserId &&
+                       incoming().code == existing().code &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'active', 'femaleDisplayName', 'updatedAt'
+                       ]);
+
+      allow delete: if isSignedIn() && isValidId(code) && existing().femaleUserId == request.auth.uid;
+    }
+
+    // --- 3. PARTNER CONNECTIONS COLLECTION ---
+    match /partnerConnections/{connectionId} {
+      allow get: if isSignedIn() && isValidId(connectionId) && request.auth.uid in existing().memberUids;
+      allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(connectionId) &&
+                       incoming().maleUserId == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().sharePhase == false &&
+                       incoming().shareNextPeriod == false &&
+                       incoming().shareFertility == false &&
+                       incoming().keys().hasAll([
+                         'femaleUserId', 'maleUserId', 'memberUids', 'pairingCode',
+                         'femaleDisplayName', 'maleDisplayName', 'status',
+                         'sharePhase', 'shareNextPeriod', 'shareFertility',
+                         'sharedCycleDay', 'sharedPhase', 'sharedNextPeriodEpochDay',
+                         'sharedCycleLength', 'sharedPeriodDuration', 'sharedLastPeriodEpochDay',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'femaleUserId', 'maleUserId', 'memberUids', 'pairingCode',
+                         'femaleDisplayName', 'maleDisplayName', 'status',
+                         'sharePhase', 'shareNextPeriod', 'shareFertility',
+                         'sharedCycleDay', 'sharedPhase', 'sharedNextPeriodEpochDay',
+                         'sharedCycleLength', 'sharedPeriodDuration', 'sharedLastPeriodEpochDay',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidPartnerConnection(incoming()) &&
+                       exists(/databases/$(database)/documents/pairingCodes/$(incoming().pairingCode)) &&
+                       get(/databases/$(database)/documents/pairingCodes/$(incoming().pairingCode)).data.femaleUserId == incoming().femaleUserId &&
+                       get(/databases/$(database)/documents/pairingCodes/$(incoming().pairingCode)).data.active == true;
+
+      allow update: if isSignedIn() &&
+                       isValidId(connectionId) &&
+                       isValidPartnerConnection(incoming()) &&
+                       existing().status != 'REJECTED' &&
+                       existing().status != 'DISCONNECTED' &&
+                       incoming().femaleUserId == existing().femaleUserId &&
+                       incoming().maleUserId == existing().maleUserId &&
+                       incoming().memberUids == existing().memberUids &&
+                       incoming().pairingCode == existing().pairingCode &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Action 1: Female approves or rejects PENDING request
+                         (request.auth.uid == existing().femaleUserId &&
+                          existing().status == 'PENDING' &&
+                          (incoming().status == 'APPROVED' || incoming().status == 'REJECTED') &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'status', 'sharePhase', 'shareNextPeriod', 'shareFertility',
+                            'sharedCycleDay', 'sharedPhase', 'sharedNextPeriodEpochDay',
+                            'sharedCycleLength', 'sharedPeriodDuration', 'sharedLastPeriodEpochDay',
+                            'femaleDisplayName', 'updatedAt'
+                          ])) ||
+                         // Action 2: Female syncs consented cycle snapshot while APPROVED
+                         (request.auth.uid == existing().femaleUserId &&
+                          existing().status == 'APPROVED' &&
+                          incoming().status == 'APPROVED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'sharePhase', 'shareNextPeriod', 'shareFertility',
+                            'sharedCycleDay', 'sharedPhase', 'sharedNextPeriodEpochDay',
+                            'sharedCycleLength', 'sharedPeriodDuration', 'sharedLastPeriodEpochDay',
+                            'femaleDisplayName', 'updatedAt'
+                          ])) ||
+                         // Action 3: Either partner disconnects
+                         (request.auth.uid in existing().memberUids &&
+                          incoming().status == 'DISCONNECTED' &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'status', 'updatedAt'
+                          ]))
+                       );
+
+      allow delete: if isSignedIn() && isValidId(connectionId) && request.auth.uid == existing().femaleUserId;
+
+      // --- 3a. PARTNER DAILY MESSAGES SUBCOLLECTION ---
+      match /messages/{messageId} {
+        allow get: if isSignedIn() && isValidId(connectionId) && isValidId(messageId) &&
+                      request.auth.uid in existing().memberUids;
+        allow list: if isSignedIn() && request.auth.uid in existing().memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(connectionId) &&
+                         isValidId(messageId) &&
+                         incoming().connectionId == connectionId &&
+                         incoming().senderId == request.auth.uid &&
+                         incoming().readByRecipient == false &&
+                         incoming().keys().hasAll([
+                           'connectionId', 'senderId', 'recipientId', 'memberUids',
+                           'senderRole', 'senderName', 'messageText', 'moodKey',
+                           'epochDay', 'readByRecipient', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'connectionId', 'senderId', 'recipientId', 'memberUids',
+                           'senderRole', 'senderName', 'messageText', 'moodKey',
+                           'epochDay', 'readByRecipient', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidPartnerMessage(incoming()) &&
+                         exists(/databases/$(database)/documents/partnerConnections/$(connectionId)) &&
+                         get(/databases/$(database)/documents/partnerConnections/$(connectionId)).data.status == 'APPROVED' &&
+                         request.auth.uid in get(/databases/$(database)/documents/partnerConnections/$(connectionId)).data.memberUids &&
+                         incoming().recipientId in get(/databases/$(database)/documents/partnerConnections/$(connectionId)).data.memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(connectionId) &&
+                         isValidId(messageId) &&
+                         isValidPartnerMessage(incoming()) &&
+                         incoming().connectionId == existing().connectionId &&
+                         incoming().senderId == existing().senderId &&
+                         incoming().recipientId == existing().recipientId &&
+                         incoming().memberUids == existing().memberUids &&
+                         incoming().senderRole == existing().senderRole &&
+                         incoming().senderName == existing().senderName &&
+                         incoming().messageText == existing().messageText &&
+                         incoming().moodKey == existing().moodKey &&
+                         incoming().epochDay == existing().epochDay &&
+                         incoming().createdAt == existing().createdAt &&
+                         request.auth.uid == existing().recipientId &&
+                         existing().readByRecipient == false &&
+                         incoming().readByRecipient == true &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'readByRecipient', 'updatedAt'
+                         ]);
+
+        allow delete: if false;
+      }
+    }
+  }
+}

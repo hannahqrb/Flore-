@@ -1,0 +1,6 @@
+{
+  "name": "Floré",
+  "description": "همراه هوشمند، لطیف و فارسی پیگیری چرخه قاعدگی، تندرستی بانوان و ارتباط صمیمی با شریک عاطفی",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
